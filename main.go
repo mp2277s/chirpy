@@ -44,12 +44,12 @@ func main() {
 	fileServer := http.StripPrefix("/app", http.FileServer(http.Dir(".")))
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileServer))
 
-	//Ch1-L9 - Custom Handlers
-	mux.HandleFunc("/healthz", handlerReadiness)
-	//Ch2-L2 - Registering the handler with the serve mux on the /metrics path
-	mux.HandleFunc("/metrics", apiCfg.handlerMetrics)
-	//Ch2-L2 - Registering the handler for /reset
-	mux.HandleFunc("/reset", apiCfg.handlerReset)
+	//Ch1-L9 - Custom Handlers | Added [GET] during CH2 - L3
+	mux.HandleFunc("GET /healthz", handlerReadiness)
+	//Ch2-L2 - Registering the handler with the serve mux on the /metrics path | added GET ^
+	mux.HandleFunc("GET /metrics", apiCfg.handlerMetrics)
+	//Ch2-L2 - Registering the handler for /reset | Added [POST] during Ch2 - L3
+	mux.HandleFunc("POST /reset", apiCfg.handlerReset)
 
 	server := &http.Server{
 		Handler: mux,
