@@ -18,10 +18,17 @@ func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
 }
 
 //Ch2-L2 - Step 4, Create a new handler that writes the number of requests as plain text
+//Ch3-L3 - Updated to return html instead of plaintext
 func (cfg *apiConfig) handlerMetrics(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	fmt.Fprintf(w, "Hits: %d", cfg.fileserverHits.Load())
+	page := fmt.Sprintf(`<html>
+	<body>
+		<h1>Welcome, Chirpy Admin</h1>
+		<p>Chirpy has been visited %d times!</p>
+	</body>
+</html>`, cfg.fileserverHits.Load())
+	w.Write([]byte(page))
 }
 
 //Ch2-L2 - Step 6, Create a new handler method to reset fileserverHits to 0, return 200 OK
@@ -44,12 +51,13 @@ func main() {
 	fileServer := http.StripPrefix("/app", http.FileServer(http.Dir(".")))
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileServer))
 
+	//Ch3-L1 - Added /api/ namespace to routing endpoints
 	//Ch1-L9 - Custom Handlers | Added [GET] during CH2 - L3
-	mux.HandleFunc("GET /healthz", handlerReadiness)
-	//Ch2-L2 - Registering the handler with the serve mux on the /metrics path | added GET ^
-	mux.HandleFunc("GET /metrics", apiCfg.handlerMetrics)
-	//Ch2-L2 - Registering the handler for /reset | Added [POST] during Ch2 - L3
-	mux.HandleFunc("POST /reset", apiCfg.handlerReset)
+	mux.HandleFunc("GET /api/healthz", handlerReadiness)
+	//Ch2-L2 - Registering the handler with the serve mux on the /metrics path | added GET ^ / set to /admin/
+	mux.HandleFunc("GET /admin/metrics", apiCfg.handlerMetrics)
+	//Ch2-L2 - Registering the handler for /reset | Added [POST] during Ch2 - L3 / set to /admin/
+	mux.HandleFunc("POST /admin/reset", apiCfg.handlerReset)
 
 	server := &http.Server{
 		Handler: mux,
