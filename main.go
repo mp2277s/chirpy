@@ -6,10 +6,17 @@ import "sync/atomic"
 import "encoding/json"
 import "log"
 import "strings"
+import "os"
+import "github.com/joho/godotenv"
+import _ "github.com/lib/pq"
+import "database/sql"
+import "github.com/mp2277s/chirpy/internal/database"
 
 //Ch2-L2 Stateful Handlers
+//Ch5-L3 added db 
 type apiConfig struct {
 	fileserverHits atomic.Int32
+	db	*database.Queries
 }
 
 //Ch2-L2 Middleware
@@ -41,6 +48,15 @@ func (cfg *apiConfig) handlerReset(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	//Ch5-L3 Adding DB
+	godotenv.Load()
+	dbURL := os.Getenv("DB_URL")
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		log.Fatalf("Error opening database: %s", err)
+	}
+	dbQueries := database.New(db)
+
 	mux := http.NewServeMux()
 	
 	//Ch1-L5 - Use the http.NewServeMux's Handle() Method to add a handler for the root path
@@ -49,8 +65,10 @@ func main() {
 	//old
 	//mux.Handle("/app/", http.StripPrefix("/app", http.FileServer(http.Dir("."))))
 
-	//Ch2-L2
-	apiCfg := &apiConfig{} //Create struct to use for all handlers
+	//Ch2-L2 -- Ch5-L3 updated so it stores DB queries
+	apiCfg := &apiConfig{
+		db: dbQueries,
+	} //Create struct to use for all handlers
 	fileServer := http.StripPrefix("/app", http.FileServer(http.Dir(".")))
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileServer))
 
