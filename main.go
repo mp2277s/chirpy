@@ -5,6 +5,7 @@ import "net/http"
 import "sync/atomic"
 import "encoding/json"
 import "log"
+import "strings"
 
 //Ch2-L2 Stateful Handlers
 type apiConfig struct {
@@ -105,8 +106,9 @@ func handlerValidateChirp(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Body string `json:"body"`
 	}
+	//updated in Ch4-L4 to return the cleaned text
 	type returnVals struct {
-		Valid bool `json:"valid"`
+		CleanedBody string `json:"cleaned_body"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -120,7 +122,24 @@ func handlerValidateChirp(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
 		return
 	}
+	//updated in Ch4-L4 to respond with profanity filter
 	respondWithJSON(w, http.StatusOK, returnVals{
-		Valid: true,
+		CleanedBody: replaceProfaneWords(params.Body),
 	})
+}
+
+//Ch4-L4 Profanity Filter
+func replaceProfaneWords(body string) string {
+	badWords := map[string]bool{
+		"kerfuffle": true,
+		"sharbert":  true,
+		"fornax":	 true,
+	}
+	words := strings.Split(body, " ")
+	for i, word := range words {
+		if badWords[strings.ToLower(word)] {
+			words[i] = "****"
+		}
+	}
+	return strings.Join(words, " ")
 }
