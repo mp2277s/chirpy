@@ -11,12 +11,23 @@ import "github.com/joho/godotenv"
 import _ "github.com/lib/pq"
 import "database/sql"
 import "github.com/mp2277s/chirpy/internal/database"
+import "time"
+import "github.com/google/uuid"
 
 //Ch2-L2 Stateful Handlers
 //Ch5-L3 added db 
 type apiConfig struct {
 	fileserverHits atomic.Int32
 	db	*database.Queries
+	platform	string
+}
+
+//Ch5-L6 Create User Struct
+type User struct {
+	ID	uuid.UUID	`json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Email	string	`json:"email"`
 }
 
 //Ch2-L2 Middleware
@@ -42,7 +53,19 @@ func (cfg *apiConfig) handlerMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 //Ch2-L2 - Step 6, Create a new handler method to reset fileserverHits to 0, return 200 OK
+//Ch5-L6 - Added platform check to ensure this is only done in DEV
 func (cfg *apiConfig) handlerReset(w http.ResponseWriter, r *http.Request) {
+	if cfg.platform != "dev" {
+		respondWithError(w, http.StatusForbidden, "Reset is only allowed in dev environment")
+		return
+	}
+	err := cfg.db.DeleteUsers(r.Context())
+	if err != nil {
+		log.Printf("Error deleting users: %s", err)
+		respondWithError(w, http.StatusInternalServerError, "Can't delete users")
+		return
+	}
+	
 	cfg.fileserverHits.Store(0)
 	w.WriteHeader(http.StatusOK)
 }
@@ -51,6 +74,7 @@ func main() {
 	//Ch5-L3 Adding DB
 	godotenv.Load()
 	dbURL := os.Getenv("DB_URL")
+	platform := os.Getenv("PLATFORM")
 	db, err := sql.Open("postgres", dbURL)
 	if err != nil {
 		log.Fatalf("Error opening database: %s", err)
@@ -66,8 +90,10 @@ func main() {
 	//mux.Handle("/app/", http.StripPrefix("/app", http.FileServer(http.Dir("."))))
 
 	//Ch2-L2 -- Ch5-L3 updated so it stores DB queries
+	//Ch5-L7 -- Added Platform
 	apiCfg := &apiConfig{
 		db: dbQueries,
+		platform: platform,
 	} //Create struct to use for all handlers
 	fileServer := http.StripPrefix("/app", http.FileServer(http.Dir(".")))
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileServer))
@@ -81,6 +107,8 @@ func main() {
 	mux.HandleFunc("POST /admin/reset", apiCfg.handlerReset)
 	//Ch4-L2 - JSON POST Validate Chirp
 	mux.HandleFunc("POST /api/validate_chirp", handlerValidateChirp)
+	//Ch5-L6 - Create User
+	mux.HandleFunc("POST /api/users", apiCfg.handlerCreateUser)
 
 	server := &http.Server{
 		Handler: mux,
@@ -160,4 +188,30 @@ func replaceProfaneWords(body string) string {
 		}
 	}
 	return strings.Join(words, " ")
+}
+
+//Ch5-L6 Create User
+func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Email string `json:"email"`
+	}
+	
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Couldn't decode parameters")
+		return
+	}
+	dbUser, err := cfg.db.CreateUser(r.Context(), params.Email)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create user")
+		return
+	}
+	respondWithJSON(w, http.StatusCreated, User{
+		ID:	dbUser.ID,
+		CreatedAt:	dbUser.CreatedAt,
+		UpdatedAt:	dbUser.UpdatedAt,
+		Email:	dbUser.Email,
+	})
 }
