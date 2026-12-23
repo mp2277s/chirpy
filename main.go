@@ -30,6 +30,15 @@ type User struct {
 	Email	string	`json:"email"`
 }
 
+//Ch5-L7 Create Chirp Struct
+type Chirp struct {
+	ID	uuid.UUID	`json:"id"`
+	CreatedAt	time.Time	`json:"created_at"`
+	UpdatedAt	time.Time	`json:"updated_at"`
+	Body	string	`json:"body"`
+	UserID	uuid.UUID	`json:"user_id"`
+}
+
 //Ch2-L2 Middleware
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -105,10 +114,12 @@ func main() {
 	mux.HandleFunc("GET /admin/metrics", apiCfg.handlerMetrics)
 	//Ch2-L2 - Registering the handler for /reset | Added [POST] during Ch2 - L3 / set to /admin/
 	mux.HandleFunc("POST /admin/reset", apiCfg.handlerReset)
-	//Ch4-L2 - JSON POST Validate Chirp
-	mux.HandleFunc("POST /api/validate_chirp", handlerValidateChirp)
+	//Ch4-L2 - JSON POST Validate Chirp - Deleted in Ch5-L7
+	//mux.HandleFunc("POST /api/validate_chirp", handlerValidateChirp)
 	//Ch5-L6 - Create User
 	mux.HandleFunc("POST /api/users", apiCfg.handlerCreateUser)
+	//Ch5-L7 - Create Chirp
+	mux.HandleFunc("POST /api/chirps", apiCfg.handlerCreateChirp)
 
 	server := &http.Server{
 		Handler: mux,
@@ -147,32 +158,32 @@ func respondWithError(w http.ResponseWriter, code int, msg string) {
 	})
 }
 
-//Ch4-L2 JSON JSON validator
-func handlerValidateChirp(w http.ResponseWriter, r *http.Request) {
-	type parameters struct {
-		Body string `json:"body"`
-	}
-	//updated in Ch4-L4 to return the cleaned text
-	type returnVals struct {
-		CleanedBody string `json:"cleaned_body"`
-	}
+//Ch4-L2 JSON JSON validator - Removed in Ch5-L7
+// func handlerValidateChirp(w http.ResponseWriter, r *http.Request) {
+// 	type parameters struct {
+// 		Body string `json:"body"`
+// 	}
+// 	//updated in Ch4-L4 to return the cleaned text
+// 	type returnVals struct {
+// 		CleanedBody string `json:"cleaned_body"`
+// 	}
 
-	decoder := json.NewDecoder(r.Body)
-	params := parameters{}
-	err := decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, "Something went wrong")
-		return
-	}
-	if len(params.Body) > 140 {
-		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
-		return
-	}
-	//updated in Ch4-L4 to respond with profanity filter
-	respondWithJSON(w, http.StatusOK, returnVals{
-		CleanedBody: replaceProfaneWords(params.Body),
-	})
-}
+// 	decoder := json.NewDecoder(r.Body)
+// 	params := parameters{}
+// 	err := decoder.Decode(&params)
+// 	if err != nil {
+// 		respondWithError(w, http.StatusBadRequest, "Something went wrong")
+// 		return
+// 	}
+// 	if len(params.Body) > 140 {
+// 		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
+// 		return
+// 	}
+// 	//updated in Ch4-L4 to respond with profanity filter
+// 	respondWithJSON(w, http.StatusOK, returnVals{
+// 		CleanedBody: replaceProfaneWords(params.Body),
+// 	})
+// }
 
 //Ch4-L4 Profanity Filter
 func replaceProfaneWords(body string) string {
@@ -213,5 +224,44 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 		CreatedAt:	dbUser.CreatedAt,
 		UpdatedAt:	dbUser.UpdatedAt,
 		Email:	dbUser.Email,
+	})
+}
+
+func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Body	string	`json:"body"`
+		UserID	uuid.UUID	`json:"user_id"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Can't decode parameters")
+		return
+	}
+
+	if len(params.Body) > 140 {
+		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
+		return
+	}
+
+	dbChirp, err := cfg.db.CreateChirp(r.Context(), database.CreateChirpParams{
+		Body:	replaceProfaneWords(params.Body),
+		UserID:	params.UserID,
+	})
+
+	if err != nil {
+		log.Printf("Error creating chirp: %s", err)
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create chirp")
+		return
+	}
+
+	respondWithJSON(w, http.StatusCreated, Chirp{
+		ID:			dbChirp.ID,
+		CreatedAt:	dbChirp.CreatedAt,
+		UpdatedAt:	dbChirp.UpdatedAt,
+		Body:		dbChirp.Body,
+		UserID:		dbChirp.UserID,
 	})
 }
