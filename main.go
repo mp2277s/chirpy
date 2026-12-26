@@ -120,6 +120,10 @@ func main() {
 	mux.HandleFunc("POST /api/users", apiCfg.handlerCreateUser)
 	//Ch5-L7 - Create Chirp
 	mux.HandleFunc("POST /api/chirps", apiCfg.handlerCreateChirp)
+	//Ch5-L9 - GET all Chirps
+	mux.HandleFunc("GET /api/chirps", apiCfg.handlerGetChirps)
+	//Ch5-L10 - GET single Chirp
+	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.handlerGetChirp)
 
 	server := &http.Server{
 		Handler: mux,
@@ -227,6 +231,7 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+//Ch5-L7 - Create Chirp
 func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Body	string	`json:"body"`
@@ -258,6 +263,50 @@ func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request)
 	}
 
 	respondWithJSON(w, http.StatusCreated, Chirp{
+		ID:			dbChirp.ID,
+		CreatedAt:	dbChirp.CreatedAt,
+		UpdatedAt:	dbChirp.UpdatedAt,
+		Body:		dbChirp.Body,
+		UserID:		dbChirp.UserID,
+	})
+}
+
+//Ch5-L9 GET Chirps
+func (cfg *apiConfig) handlerGetChirps(w http.ResponseWriter, r *http.Request) {
+	dbChirps, err := cfg.db.GetChirps(r.Context())
+	if err != nil {
+		log.Printf("Error getting chirps: %s", err)
+		respondWithError(w, http.StatusInternalServerError, "Can't GET chirps")
+		return
+	}
+	chirps := make([]Chirp, 0, len(dbChirps))
+	for _, dbChirp := range dbChirps {
+		chirps = append(chirps, Chirp{
+			ID:			dbChirp.ID,
+			CreatedAt:	dbChirp.CreatedAt,
+			UpdatedAt:	dbChirp.UpdatedAt,
+			Body:		dbChirp.Body,
+			UserID:		dbChirp.UserID,
+		})
+	}
+	respondWithJSON(w, http.StatusOK, chirps)
+}
+
+//Ch5-L10 GET Chirp
+//Ch5-L10 GET Chirp
+func (cfg *apiConfig) handlerGetChirp(w http.ResponseWriter, r *http.Request) {
+	chirpID, err := uuid.Parse(r.PathValue("chirpID"))
+	if err != nil {
+		respondWithError(w, http.StatusNotFound, "Invalid Chirp ID")
+		return
+	}
+	dbChirp, err := cfg.db.GetChirp(r.Context(), chirpID)
+	if err != nil {
+		respondWithError(w, http.StatusNotFound, "Chirp Not Found")
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, Chirp{
 		ID:			dbChirp.ID,
 		CreatedAt:	dbChirp.CreatedAt,
 		UpdatedAt:	dbChirp.UpdatedAt,
