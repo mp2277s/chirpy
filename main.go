@@ -13,6 +13,7 @@ import "database/sql"
 import "github.com/mp2277s/chirpy/internal/database"
 import "time"
 import "github.com/google/uuid"
+import "github.com/mp2277s/chirpy/internal/auth"
 
 //Ch2-L2 Stateful Handlers
 //Ch5-L3 added db 
@@ -124,6 +125,8 @@ func main() {
 	mux.HandleFunc("GET /api/chirps", apiCfg.handlerGetChirps)
 	//Ch5-L10 - GET single Chirp
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.handlerGetChirp)
+	//Ch6-L1 - POST LOGIN
+	mux.HandleFunc("POST /api/login", apiCfg.handlerLogin)
 
 	server := &http.Server{
 		Handler: mux,
@@ -209,6 +212,8 @@ func replaceProfaneWords(body string) string {
 func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Email string `json:"email"`
+		//Ch6-L1 - Added password
+		Password string `json:"password"`
 	}
 	
 	decoder := json.NewDecoder(r.Body)
@@ -218,7 +223,22 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 		respondWithError(w, http.StatusBadRequest, "Couldn't decode parameters")
 		return
 	}
-	dbUser, err := cfg.db.CreateUser(r.Context(), params.Email)
+	//Ch6-L1 - Adding HashedPassword + REQUIRING Password
+	if params.Password == "" {
+		respondWithError(w, http.StatusBadRequest, "Password is required")
+		return
+	}
+
+	hashedPassword, err := auth.HashPassword(params.Password)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Can't hash password")
+		return
+	}
+	//Ch6-L1 - Updated to include password, NOT using params.Password so no plain pw reaches db
+	dbUser, err := cfg.db.CreateUser(r.Context(), database.CreateUserParams{
+		Email:			params.Email,
+		HashedPassword:	hashedPassword,
+	})
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't create user")
 		return
@@ -228,6 +248,7 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 		CreatedAt:	dbUser.CreatedAt,
 		UpdatedAt:	dbUser.UpdatedAt,
 		Email:	dbUser.Email,
+		//Ch6-L1 - Do NOT return the hashed password.
 	})
 }
 
@@ -293,13 +314,9 @@ func (cfg *apiConfig) handlerGetChirps(w http.ResponseWriter, r *http.Request) {
 }
 
 //Ch5-L10 GET Chirp
-//Ch5-L10 GET Chirp
 func (cfg *apiConfig) handlerGetChirp(w http.ResponseWriter, r *http.Request) {
 	chirpID, err := uuid.Parse(r.PathValue("chirpID"))
-	if err != nil {
-		respondWithError(w, http.StatusNotFound, "Invalid Chirp ID")
-		return
-	}
+
 	dbChirp, err := cfg.db.GetChirp(r.Context(), chirpID)
 	if err != nil {
 		respondWithError(w, http.StatusNotFound, "Chirp Not Found")
@@ -312,5 +329,41 @@ func (cfg *apiConfig) handlerGetChirp(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:	dbChirp.UpdatedAt,
 		Body:		dbChirp.Body,
 		UserID:		dbChirp.UserID,
+	})
+}
+
+//Ch6-L1 - Login (Decodes email + pw, look up user by email, check pw against hash, respond w/ user)
+func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Email string `json:"email"`
+		Password string `json:"password"`
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Can't decode parameters")
+		return
+	}
+
+	dbUser, err := cfg.db.GetUserByEmail(r.Context(), params.Email)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password")
+		return
+	}
+
+	match, err := auth.CheckPasswordHash(params.Password, dbUser.HashedPassword)
+	if err != nil || !match {
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password")
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, User{
+		ID:	dbUser.ID,
+		CreatedAt:	dbUser.CreatedAt,
+		UpdatedAt:	dbUser.UpdatedAt,
+		Email:	dbUser.Email,
 	})
 }
