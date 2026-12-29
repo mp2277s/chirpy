@@ -21,6 +21,7 @@ type apiConfig struct {
 	fileserverHits atomic.Int32
 	db	*database.Queries
 	platform	string
+	jwtSecret	string
 }
 
 //Ch5-L6 Create User Struct
@@ -29,6 +30,7 @@ type User struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Email	string	`json:"email"`
+	Token	string	`json:"token,omitempty"`
 }
 
 //Ch5-L7 Create Chirp Struct
@@ -85,6 +87,7 @@ func main() {
 	godotenv.Load()
 	dbURL := os.Getenv("DB_URL")
 	platform := os.Getenv("PLATFORM")
+	jwtSecret := os.Getenv("JWT_SECRET")
 	db, err := sql.Open("postgres", dbURL)
 	if err != nil {
 		log.Fatalf("Error opening database: %s", err)
@@ -101,9 +104,11 @@ func main() {
 
 	//Ch2-L2 -- Ch5-L3 updated so it stores DB queries
 	//Ch5-L7 -- Added Platform
+	//Ch6-L5 -- Added jwtSecret alongside adding to main
 	apiCfg := &apiConfig{
 		db: dbQueries,
 		platform: platform,
+		jwtSecret:	jwtSecret,
 	} //Create struct to use for all handlers
 	fileServer := http.StripPrefix("/app", http.FileServer(http.Dir(".")))
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileServer))
@@ -256,14 +261,26 @@ func (cfg *apiConfig) handlerCreateUser(w http.ResponseWriter, r *http.Request) 
 func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Body	string	`json:"body"`
-		UserID	uuid.UUID	`json:"user_id"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	params := parameters{}
 	err := decoder.Decode(&params)
-	
+
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Can't decode parameters")
+		return
+	}
+	
+	//Ch6-L5 - Valid JWT Check
+	jwtCheck, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Invalid Token")
+		return
+	}
+	//Ch6-L5 - User Validated JWT
+	userID, err := auth.ValidateJWT(jwtCheck, cfg.jwtSecret)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "JWT Failing Validation")
 		return
 	}
 
@@ -274,7 +291,7 @@ func (cfg *apiConfig) handlerCreateChirp(w http.ResponseWriter, r *http.Request)
 
 	dbChirp, err := cfg.db.CreateChirp(r.Context(), database.CreateChirpParams{
 		Body:	replaceProfaneWords(params.Body),
-		UserID:	params.UserID,
+		UserID:	userID,
 	})
 
 	if err != nil {
@@ -337,6 +354,7 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Email string `json:"email"`
 		Password string `json:"password"`
+		ExpiresInSeconds int	`json:"expires_in_seconds"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -360,10 +378,24 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	//Ch6-L5 JWT Expiration Check
+	expirationTime := time.Hour
+	if params.ExpiresInSeconds > 0 && params.ExpiresInSeconds < 3600 {
+		expirationTime = time.Duration(params.ExpiresInSeconds) * time.Second
+	}
+
+	//Ch6-L5 JWT Token Creation
+	jwtToken, err := auth.MakeJWT(dbUser.ID, cfg.jwtSecret, expirationTime)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Can't create token")
+		return
+	}
+
 	respondWithJSON(w, http.StatusOK, User{
 		ID:	dbUser.ID,
 		CreatedAt:	dbUser.CreatedAt,
 		UpdatedAt:	dbUser.UpdatedAt,
 		Email:	dbUser.Email,
+		Token:	jwtToken,
 	})
 }

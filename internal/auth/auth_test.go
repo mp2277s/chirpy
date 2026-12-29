@@ -3,6 +3,7 @@ package auth
 import "testing"
 import "time"
 import "github.com/google/uuid"
+import "net/http"
 
 func TestJWTAuth(t *testing.T) {
 	newRandomID := uuid.New()
@@ -50,5 +51,36 @@ func TestJWTWrongSecret(t *testing.T) {
 	_, err = ValidateJWT(tokenString, "wrong-secret")
 	if err == nil {
 		t.Error("Expected wrong secret to be rejected")
+	}
+}
+
+func TestGetBearerTokenMissingHeader(t *testing.T) {
+	_, err := GetBearerToken(http.Header{})
+	if err == nil {
+		t.Error("Expecting error for missing header")
+	}
+}
+
+func TestGetBearerToken(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer testing123	")
+
+	token, err := GetBearerToken(headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	//Using %q to wrap string in quotes to see extra spaces
+	if token != "testing123" {
+		t.Errorf("Got %q, Expected %q", token, "testing123")
+	}
+}
+
+func TestGetBearerTokenIncorrectFormat(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("Authorization", "Basic	testing123")
+
+	_, err := GetBearerToken(headers)
+	if err == nil {
+		t.Error("Expected BEARER header")
 	}
 }

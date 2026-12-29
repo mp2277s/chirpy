@@ -4,6 +4,9 @@ import "github.com/alexedwards/argon2id"
 import "github.com/golang-jwt/jwt/v5"
 import "github.com/google/uuid"
 import "time"
+import "net/http"
+import "errors"
+import "strings"
 
 func HashPassword(password string) (string, error) {
 	return argon2id.CreateHash(password, argon2id.DefaultParams)
@@ -48,4 +51,20 @@ func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, error) {
 	}
 	
 	return uuid.Parse(userIDString)
+}
+
+//Ch6-L5 - JWT Auth
+
+func GetBearerToken(headers http.Header) (string, error) {
+	authHeader := headers.Get("Authorization")
+
+	if authHeader == "" {
+		return "", errors.New("Missing Header")
+	}
+
+	if !strings.HasPrefix(authHeader, "Bearer ") {
+		return "", errors.New("Wrong Header Format")
+	}
+
+	return strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer ")), nil
 }
