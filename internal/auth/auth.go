@@ -7,6 +7,8 @@ import "time"
 import "net/http"
 import "errors"
 import "strings"
+import "crypto/rand"
+import "encoding/hex"
 
 func HashPassword(password string) (string, error) {
 	return argon2id.CreateHash(password, argon2id.DefaultParams)
@@ -67,4 +69,11 @@ func GetBearerToken(headers http.Header) (string, error) {
 	}
 
 	return strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer ")), nil
+}
+
+//Ch6-L8 - Refresh Tokens
+func MakeRefreshToken() string {
+	key := make([]byte, 32)
+	rand.Read(key)
+	return hex.EncodeToString(key)
 }

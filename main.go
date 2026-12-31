@@ -31,6 +31,7 @@ type User struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Email	string	`json:"email"`
 	Token	string	`json:"token,omitempty"`
+	RefreshToken	string `json:"refresh_token,omitempty"`
 }
 
 //Ch5-L7 Create Chirp Struct
@@ -354,7 +355,6 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 	type parameters struct {
 		Email string `json:"email"`
 		Password string `json:"password"`
-		ExpiresInSeconds int	`json:"expires_in_seconds"`
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -378,11 +378,13 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	//Ch6-L5 JWT Expiration Check
+	//Ch6-L5 JWT Expiration Check - Replaced after creating Refresh Token Ch6-L8
+	//expirationTime := time.Hour
+	//if params.ExpiresInSeconds > 0 && params.ExpiresInSeconds < 3600 {
+	//expirationTime = time.Duration(params.ExpiresInSeconds) * time.Second
+	//}
+
 	expirationTime := time.Hour
-	if params.ExpiresInSeconds > 0 && params.ExpiresInSeconds < 3600 {
-		expirationTime = time.Duration(params.ExpiresInSeconds) * time.Second
-	}
 
 	//Ch6-L5 JWT Token Creation
 	jwtToken, err := auth.MakeJWT(dbUser.ID, cfg.jwtSecret, expirationTime)
@@ -391,11 +393,25 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	//Ch6-L8 Make Refresh Token
+	refreshToken := auth.MakeRefreshToken()
+	_, err = cfg.db.CreateRefreshToken(r.Context(), database.CreateRefreshTokenParams{
+		Token:	refreshToken,
+		UserID:	dbUser.ID,
+		ExpiresAt:	time.Now().UTC().Add(60 * 24 * time.Hour),
+	})
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Refresh token error")
+		return
+	}
+
+
 	respondWithJSON(w, http.StatusOK, User{
 		ID:	dbUser.ID,
 		CreatedAt:	dbUser.CreatedAt,
 		UpdatedAt:	dbUser.UpdatedAt,
 		Email:	dbUser.Email,
 		Token:	jwtToken,
+		RefreshToken:	refreshToken,
 	})
 }
