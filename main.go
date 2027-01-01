@@ -133,6 +133,10 @@ func main() {
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.handlerGetChirp)
 	//Ch6-L1 - POST LOGIN
 	mux.HandleFunc("POST /api/login", apiCfg.handlerLogin)
+	//Ch6-L9 - POST REFRESH Token
+	mux.HandleFunc("POST /api/refresh", apiCfg.handlerRefresh)
+	//Ch6-L9 - POST REVOKE Token
+	mux.HandleFunc("POST /api/revoke", apiCfg.handlerRevoke)
 
 	server := &http.Server{
 		Handler: mux,
@@ -414,4 +418,48 @@ func (cfg *apiConfig) handlerLogin(w http.ResponseWriter, r *http.Request) {
 		Token:	jwtToken,
 		RefreshToken:	refreshToken,
 	})
+}
+
+//Ch6-L9 - REFRESH (and Revoke)
+func (cfg *apiConfig) handlerRefresh(w http.ResponseWriter, r *http.Request) {
+	refreshToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Missing Refresh Token")
+		return
+	}
+
+	dbUser, err := cfg.db.GetUserFromRefreshToken(r.Context(), refreshToken)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Unable to get user")
+		return
+	}
+
+	accessToken, err := auth.MakeJWT(dbUser.ID, cfg.jwtSecret, time.Hour)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Cannot create token")
+		return
+	}
+
+	type response struct {
+		Token string `json:"token"`
+	}
+	respondWithJSON(w, http.StatusOK, response{
+		Token: accessToken,
+	})
+}
+
+//Ch6-L9 - (Refresh and) REVOKE
+func (cfg *apiConfig) handlerRevoke(w http.ResponseWriter, r *http.Request) {
+	refreshToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Missing Refresh Token")
+		return
+	}
+
+	err = cfg.db.RevokeRefreshToken(r.Context(), refreshToken)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Can't Revoke Refresh Token")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
